@@ -5,6 +5,8 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\TaskController;
+use App\Http\Controllers\Api\TaskCommentController;
+use App\Http\Controllers\Api\TaskActivityController;
 
 // Public routes
 Route::post('/register', [AuthController::class, 'register']);
@@ -38,4 +40,32 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/projects/{project}/tasks/{task}', [TaskController::class, 'update']);
     Route::patch('/projects/{project}/tasks/{task}/status', [TaskController::class, 'updateStatus']);
     Route::delete('/projects/{project}/tasks/{task}', [TaskController::class, 'destroy']);
+    // Task comments
+Route::get(
+    '/projects/{project}/tasks/{task}/comments',
+    [TaskCommentController::class, 'index']
+);
+
+Route::post(
+    '/projects/{project}/tasks/{task}/comments',
+    [TaskCommentController::class, 'store']
+);
+
+Route::put(
+    '/projects/{project}/tasks/{task}/comments/{comment}',
+    [TaskCommentController::class, 'update']
+);
+
+Route::delete(
+    '/projects/{project}/tasks/{task}/comments/{comment}',
+    [TaskCommentController::class, 'destroy']
+);
+Route::get(
+    '/projects/{project}/tasks/{task}/activities',
+    [TaskActivityController::class, 'index']
+);
+Route::get(
+    '/projects/{project}/activities',
+    [TaskActivityController::class, 'projectActivities']
+);
 });

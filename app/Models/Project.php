@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-
+use App\Models\TaskActivity;
 class Project extends Model
 {
     //
@@ -34,5 +34,9 @@ class Project extends Model
     public function tasks(): HasMany
 {
     return $this->hasMany(Task::class);
+}
+public function activities(): HasMany
+{
+    return $this->hasMany(TaskActivity::class);
 }
 }

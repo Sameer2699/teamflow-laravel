@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use App\Models\Project;
 use Laravel\Sanctum\HasApiTokens;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use App\Models\TaskComment;
+use App\Models\TaskActivity;
 
 class User extends Authenticatable
 {
@@ -61,4 +63,13 @@ class User extends Authenticatable
             ->withPivot('role', 'joined_at')
             ->withTimestamps();
     }
+    public function taskComments(): HasMany
+{
+    return $this->hasMany(TaskComment::class);
+}
+
+public function taskActivities(): HasMany
+{
+    return $this->hasMany(TaskActivity::class);
+}
 }
