@@ -9,6 +9,7 @@ use App\Models\TaskActivity;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
+use App\Notifications\TaskAssignedNotification;
 
 class TaskController extends Controller
 {
@@ -58,6 +59,16 @@ class TaskController extends Controller
                 'title' => $task->title,
             ]
         );
+        // Notify the assigned developer.
+if ($task->assigned_to) {
+    $assignee = \App\Models\User::find($task->assigned_to);
+
+    if ($assignee) {
+        $assignee->notify(
+            new TaskAssignedNotification($task)
+        );
+    }
+}
 
         return response()->json([
             'message' => 'Task created successfully.',
@@ -87,10 +98,23 @@ class TaskController extends Controller
             'due_date' => ['sometimes', 'nullable', 'date'],
         ]);
 
+        $oldAssignee = $task->assigned_to;
         $oldValues = $task->only(array_keys($validated));
 
         $task->update($validated);
+        // Notify only when the assignee changes.
+if (
+    $task->assigned_to &&
+    (int) $oldAssignee !== (int) $task->assigned_to
+) {
+    $assignee = \App\Models\User::find($task->assigned_to);
 
+    if ($assignee) {
+        $assignee->notify(
+            new TaskAssignedNotification($task)
+        );
+    }
+}
         // Record activity only if something actually changed.
         if ($task->wasChanged()) {
             $this->recordActivity(
