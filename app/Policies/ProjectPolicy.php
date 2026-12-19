@@ -3,25 +3,21 @@
 namespace App\Policies;
 
 use App\Models\Project;
+use App\Models\Task;
 use App\Models\User;
 
 class ProjectPolicy
 {
     /**
-     * Global admin can perform all project actions.
+     * Global administrators may perform every policy action.
      */
     public function before(User $user): ?bool
     {
-        if ($user->role === 'admin') {
-            return true;
-        }
-
-        return null;
+        return $user->role === 'admin' ? true : null;
     }
 
     /**
-     * Any authenticated user can access the project listing.
-     * Actual project visibility is filtered in the controller.
+     * Project visibility is filtered by the index controller.
      */
     public function viewAny(User $user): bool
     {
@@ -29,7 +25,7 @@ class ProjectPolicy
     }
 
     /**
-     * Owner or project member can view the project.
+     * Owners and project members may view a project.
      */
     public function view(User $user, Project $project): bool
     {
@@ -40,47 +36,41 @@ class ProjectPolicy
     }
 
     /**
-     * Authenticated users can create projects.
+     * Any authenticated user may create their own project.
      */
     public function create(User $user): bool
     {
         return true;
     }
 
-	/**
- * Project owner and members can view the member list.
- */
-public function viewMembers(User $user, Project $project): bool
-{
-    return $this->view($user, $project);
-}
-
-/**
- * Only project owner can add members.
- */
-public function addMember(User $user, Project $project): bool
-{
-    return (int) $project->owner_id === (int) $user->id;
-}
-
-/**
- * Only project owner can change member roles.
- */
-public function updateMemberRole(User $user, Project $project): bool
-{
-    return (int) $project->owner_id === (int) $user->id;
-}
-
-/**
- * Only project owner can remove members.
- */
-public function removeMember(User $user, Project $project): bool
-{
-    return (int) $project->owner_id === (int) $user->id;
-}
+    /**
+     * Owners and members may view the project member list.
+     */
+    public function viewMembers(User $user, Project $project): bool
+    {
+        return $this->view($user, $project);
+    }
 
     /**
-     * Owner or project manager can update.
+     * Only the project owner may manage membership.
+     */
+    public function addMember(User $user, Project $project): bool
+    {
+        return (int) $project->owner_id === (int) $user->id;
+    }
+
+    public function updateMemberRole(User $user, Project $project): bool
+    {
+        return (int) $project->owner_id === (int) $user->id;
+    }
+
+    public function removeMember(User $user, Project $project): bool
+    {
+        return (int) $project->owner_id === (int) $user->id;
+    }
+
+    /**
+     * Project owners and managers may update project details.
      */
     public function update(User $user, Project $project): bool
     {
@@ -95,7 +85,7 @@ public function removeMember(User $user, Project $project): bool
     }
 
     /**
-     * Only owner or global admin can delete.
+     * Only the owner may delete the project (admins pass through before()).
      */
     public function delete(User $user, Project $project): bool
     {
@@ -112,53 +102,63 @@ public function removeMember(User $user, Project $project): bool
         return false;
     }
 
+    /**
+     * Owners and managers may create tasks.
+     */
     public function createTask(User $user, Project $project): bool
-{
-    if ((int) $project->owner_id === (int) $user->id) {
-        return true;
+    {
+        return $this->canManageAllTasks($user, $project);
     }
 
-    return $project->members()
-        ->where('users.id', $user->id)
-        ->wherePivot('role', 'manager')
-        ->exists();
-}
-public function updateTask(
-    User $user,
-    Project $project,
-    \App\Models\Task $task
-): bool {
-
-    // Project owner can update any task
-    if ((int) $project->owner_id === (int) $user->id) {
-        return true;
+    /**
+     * Owners and managers may change task assignments.
+     * Global administrators are already allowed by before().
+     */
+    public function assignTask(User $user, Project $project): bool
+    {
+        return $this->canManageAllTasks($user, $project);
     }
 
-    // Project manager can update any task
-    $isManager = $project->members()
-        ->where('users.id', $user->id)
-        ->wherePivot('role', 'manager')
-        ->exists();
+    /**
+     * Owners and managers may update any task.
+     * Developers may update only their own assigned tasks, and only while
+     * they remain a project member with the developer role.
+     */
+    public function updateTask(User $user, Project $project, Task $task): bool
+    {
+        if ($this->canManageAllTasks($user, $project)) {
+            return true;
+        }
 
-    if ($isManager) {
-        return true;
+        $isProjectDeveloper = $project->members()
+            ->where('users.id', $user->id)
+            ->wherePivot('role', 'developer')
+            ->exists();
+
+        return $isProjectDeveloper
+            && (int) $task->assigned_to === (int) $user->id;
     }
 
-    // Developer can update only their assigned task
-    return (int) $task->assigned_to === (int) $user->id;
-}
-public function deleteTask(
-    User $user,
-    Project $project
-): bool {
-
-    if ((int) $project->owner_id === (int) $user->id) {
-        return true;
+    /**
+     * Owners and managers may delete tasks.
+     */
+    public function deleteTask(User $user, Project $project): bool
+    {
+        return $this->canManageAllTasks($user, $project);
     }
 
-    return $project->members()
-        ->where('users.id', $user->id)
-        ->wherePivot('role', 'manager')
-        ->exists();
-}
+    /**
+     * Shared role check for owner and project manager task permissions.
+     */
+    private function canManageAllTasks(User $user, Project $project): bool
+    {
+        if ((int) $project->owner_id === (int) $user->id) {
+            return true;
+        }
+
+        return $project->members()
+            ->where('users.id', $user->id)
+            ->wherePivot('role', 'manager')
+            ->exists();
+    }
 }

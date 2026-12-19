@@ -2,18 +2,18 @@
 
 namespace App\Notifications;
 
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
 use App\Models\Task;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Notifications\Notification;
 
 class TaskAssignedNotification extends Notification implements ShouldQueue
 {
     use Queueable;
-    use Queueable;
 
     public function __construct(
-        public Task $task
+        public Task $task,
+        public int $assignedBy
     ) {}
 
     public function via(object $notifiable): array
@@ -28,7 +28,7 @@ class TaskAssignedNotification extends Notification implements ShouldQueue
             'message' => "You have been assigned a new task: {$this->task->title}",
             'task_id' => $this->task->id,
             'project_id' => $this->task->project_id,
-            'assigned_by' => auth()->id(),
+            'assigned_by' => $this->assignedBy,
         ];
     }
 }

@@ -3,21 +3,85 @@
 import { ref, computed, onMounted } from 'vue';
 import Login from './Login.vue';
 import api from '../services/api';
+import Projects from './Projects.vue';
+import ProjectDetails from './ProjectDetails.vue';
+import Notifications from './Notifications.vue';
 
 // --------------------------------------------------
 // Authentication
 // --------------------------------------------------
+const selectedProjectId = ref<number | null>(null);
 
-const isAuthenticated = ref(
-    !!sessionStorage.getItem('teamflow_token')
-);
+interface AuthUser {
+    id: number;
+    name: string;
+    email: string;
+}
+
+const isAuthenticated = ref(false);
+const isCheckingSession = ref(true);
+const currentUser = ref<AuthUser | null>(null);
 
 const activeMenu = ref('Dashboard');
 
 const handleLoginSuccess = async () => {
+    const storedUser = sessionStorage.getItem('teamflow_user');
+
+    currentUser.value = storedUser
+        ? JSON.parse(storedUser) as AuthUser
+        : null;
+
     isAuthenticated.value = true;
     await fetchProjects();
 };
+
+const logout = async () => {
+    try {
+        await api.post('/logout');
+    } catch (error) {
+        console.error('Logout API error:', error);
+    } finally {
+        sessionStorage.removeItem('teamflow_token');
+        sessionStorage.removeItem('teamflow_user');
+
+        currentUser.value = null;
+        isAuthenticated.value = false;
+        selectedProjectId.value = null;
+        activeMenu.value = 'Dashboard';
+    }
+};
+
+const validateSession = async () => {
+    const token = sessionStorage.getItem('teamflow_token');
+
+    if (!token) {
+        isAuthenticated.value = false;
+        isCheckingSession.value = false;
+        return;
+    }
+
+    try {
+        const response = await api.get('/me');
+
+        currentUser.value = response.data.user;
+        sessionStorage.setItem(
+            'teamflow_user',
+            JSON.stringify(response.data.user)
+        );
+
+        isAuthenticated.value = true;
+        await fetchProjects();
+    } catch (error) {
+        sessionStorage.removeItem('teamflow_token');
+        sessionStorage.removeItem('teamflow_user');
+
+        currentUser.value = null;
+        isAuthenticated.value = false;
+    } finally {
+        isCheckingSession.value = false;
+    }
+};
+
 
 // --------------------------------------------------
 // Interfaces
@@ -84,7 +148,11 @@ const tasksLoading = ref(false);
 const tasksError = ref('');
 
 const taskSummaryByProject = ref<
-    Record<number, { total: number; completed: number }>
+    Record<number, {
+        total: number;
+        completed: number;
+        inProgress: number;
+    }>
 >({});
 
 // --------------------------------------------------
@@ -297,7 +365,10 @@ const fetchProjectActivities = async () => {
             )
             .slice(0, 5);
 
-        if (responses.every(response => response === null)) {
+        if (
+            responses.length > 0 &&
+            responses.every(response => response === null)
+        ) {
             activitiesError.value =
                 'Unable to load recent activities.';
         }
@@ -353,16 +424,24 @@ const formatActivityTime = (date: string): string => {
 // --------------------------------------------------
 
 onMounted(() => {
-    if (isAuthenticated.value) {
-        fetchProjects();
-    }
+    validateSession();
 });
 </script>
 
 <template>
+    <!-- Session validation -->
+    <div
+        v-if="isCheckingSession"
+        class="flex min-h-screen items-center justify-center bg-slate-50"
+    >
+        <p class="text-sm font-medium text-slate-600">
+            Checking your session...
+        </p>
+    </div>
+
     <!-- Login -->
     <Login
-        v-if="!isAuthenticated"
+        v-else-if="!isAuthenticated"
         @login-success="handleLoginSuccess"
     />
 
@@ -375,7 +454,7 @@ onMounted(() => {
         <!-- Sidebar -->
         <aside class="w-full bg-slate-900 text-white md:min-h-screen md:w-64 md:shrink-0">
 
-            <div class="border-b border-slate-700 p-6">
+            <div class="border-b border-slate-700 p-4 sm:p-6">
                 <h1 class="text-2xl font-bold tracking-wide">
                     Team<span class="text-indigo-400">Flow</span>
                 </h1>
@@ -385,12 +464,12 @@ onMounted(() => {
                 </p>
             </div>
 
-            <nav class="flex gap-2 overflow-x-auto p-4 md:block md:space-y-2">
+            <nav class="grid grid-cols-2 gap-2 p-3 md:block md:space-y-2 md:p-4">
                 <button
                     v-for="item in menuItems"
                     :key="item.name"
                     @click="activeMenu = item.name"
-                    class="flex shrink-0 items-center gap-3 rounded-lg px-4 py-3 text-sm transition md:w-full"
+                    class="flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-3 text-xs text-left transition sm:gap-3 sm:px-4 sm:text-sm md:w-full"
                     :class="activeMenu === item.name
                         ? 'bg-indigo-600 text-white'
                         : 'text-slate-300 hover:bg-slate-800'"
@@ -408,47 +487,113 @@ onMounted(() => {
         </aside>
 
         <!-- Main content -->
-        <main class="min-w-0 flex-1 p-5 md:p-8">
+        <main class="min-w-0 flex-1 p-4 sm:p-5 md:p-8">
 
             <!-- Header -->
-            <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
+            <header class="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-start sm:justify-between">
 
                 <div>
                     <p class="text-sm text-slate-500">
                         Workspace / {{ activeMenu }}
                     </p>
 
-                    <h2 class="mt-1 text-2xl font-bold">
+                    <h2 class="mt-1 text-xl font-bold sm:text-2xl">
                         {{ activeMenu }}
                     </h2>
 
-                    <p class="mt-1 text-sm text-slate-500">
+                    <p class="mt-1 text-xs text-slate-500 sm:text-sm">
                         Welcome back! Here's what's happening with your projects.
                     </p>
                 </div>
 
-                <div class="flex items-center gap-3">
-                    <button class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm">
-                        🔔 Notifications
+                <div class="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-end sm:gap-4">
+                    <button
+                        @click="activeMenu = 'Notifications'"
+                        class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs hover:bg-slate-50 sm:px-4 sm:text-sm"
+                    >
+                        Notifications
                     </button>
 
-                    <div class="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 font-semibold text-white">
-                        S
+                    <div class="flex items-center gap-2 sm:gap-3">
+                        <div class="hidden text-right sm:block">
+                            <p class="text-sm font-semibold">
+                                {{ currentUser?.name || 'User' }}
+                            </p>
+                            <p class="text-xs text-slate-500">
+                                {{ currentUser?.email || '' }}
+                            </p>
+                        </div>
+
+                        <div
+                            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white sm:h-10 sm:w-10"
+                            :title="currentUser?.name || 'User'"
+                        >
+                            {{ currentUser?.name?.charAt(0).toUpperCase() || 'U' }}
+                        </div>
+
+                        <button
+                            @click="logout"
+                            class="shrink-0 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 sm:px-4 sm:text-sm"
+                        >
+                            Logout
+                        </button>
                     </div>
                 </div>
 
             </header>
+            <!-- Projects Screen -->
+            <div v-if="activeMenu === 'Projects'">
+    <button
+        v-if="selectedProjectId !== null"
+        @click="selectedProjectId = null"
+        class="mb-4 rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100"
+    >
+        ← Back to Projects
+    </button>
 
-            <!-- Statistics -->
-            <section class="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+    <ProjectDetails
+        v-if="selectedProjectId !== null"
+        :project-id="selectedProjectId"
+    />
 
-                <article
-                    v-for="stat in stats"
-                    :key="stat.title"
-                    class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-                >
+    <Projects
+        v-else
+        @select-project="selectedProjectId = $event"
+    />
+
+</div>
+
+<!-- Notifications Screen -->
+<div v-if="activeMenu === 'Notifications'">
+    <Notifications />
+</div>
+
+<!-- Statistics -->
+<section
+    v-if="activeMenu === 'Dashboard'"
+    class="mb-6 grid grid-cols-2 gap-3 sm:mb-8 sm:gap-5 xl:grid-cols-4"
+>
+                <template v-if="projectsLoading || tasksLoading">
+                    <article
+                        v-for="index in 4"
+                        :key="`stat-skeleton-${index}`"
+                        class="min-w-0 animate-pulse rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5"
+                        aria-hidden="true"
+                    >
+                        <div class="h-3 w-2/3 rounded bg-slate-200"></div>
+                        <div class="mt-5 h-8 w-1/3 rounded bg-slate-200"></div>
+                        <div class="mt-3 h-2 w-4/5 rounded bg-slate-100"></div>
+                    </article>
+                </template>
+
+                <template v-else>
+                    <article
+                        v-for="stat in stats"
+                        :key="stat.title"
+                        class="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5"
+                    >
                     <div class="flex items-center justify-between">
-                        <p class="text-sm font-medium text-slate-500">
+                        <p class="text-xs font-medium text-slate-500 sm:text-sm">
                             {{ stat.title }}
                         </p>
 
@@ -457,22 +602,26 @@ onMounted(() => {
                         </span>
                     </div>
 
-                    <h3 class="mt-4 text-3xl font-bold">
+                    <h3 class="mt-3 text-2xl font-bold sm:mt-4 sm:text-3xl">
                         {{ stat.value }}
                     </h3>
 
-                    <p class="mt-2 text-xs text-slate-500">
+                    <p class="mt-2 text-[11px] text-slate-500 sm:text-xs">
                         {{ stat.change }}
                     </p>
-                </article>
+                    </article>
+                </template>
 
             </section>
 
             <!-- Projects and activities -->
-            <section class="grid grid-cols-1 gap-6 xl:grid-cols-3">
+            <section
+    v-if="activeMenu === 'Dashboard'"
+    class="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-3"
+>
 
                 <!-- Recent Projects -->
-                <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2">
+                <div class="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 xl:col-span-2">
 
                     <div class="mb-6 flex items-center justify-between">
                         <div>
@@ -493,19 +642,30 @@ onMounted(() => {
                         </button>
                     </div>
 
-                    <p
+                    <div
                         v-if="projectsLoading"
-                        class="text-sm text-slate-500"
+                        class="flex items-center gap-3 py-5 text-sm text-slate-500"
+                        role="status"
+                        aria-live="polite"
                     >
+                        <span class="h-4 w-4 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent"></span>
                         Loading projects...
-                    </p>
+                    </div>
 
-                    <p
+                    <div
                         v-else-if="projectsError"
-                        class="text-sm text-red-600"
+                        class="flex flex-col items-start gap-3 rounded-lg border border-red-100 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between"
+                        role="alert"
                     >
-                        {{ projectsError }}
-                    </p>
+                        <p class="text-sm text-red-700">{{ projectsError }}</p>
+                        <button
+                            @click="fetchProjects"
+                            :disabled="projectsLoading"
+                            class="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            Retry
+                        </button>
+                    </div>
 
                     <p
                         v-else-if="projects.length === 0"
@@ -521,10 +681,10 @@ onMounted(() => {
                             :key="project.id"
                         >
 
-                            <div class="mb-2 flex items-center justify-between gap-3">
+                            <div class="mb-2 flex min-w-0 items-center justify-between gap-3">
 
                                 <div>
-                                    <p class="font-medium">
+                                    <p class="break-words font-medium">
                                         {{ project.name }}
                                     </p>
 
@@ -563,17 +723,25 @@ onMounted(() => {
 
                     </div>
 
-                    <p
+                    <div
                         v-if="tasksError"
-                        class="mt-4 text-xs text-amber-600"
+                        class="mt-4 flex flex-col items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:flex-row sm:items-center sm:justify-between"
+                        role="alert"
                     >
-                        {{ tasksError }}
-                    </p>
+                        <p class="text-xs text-amber-800">{{ tasksError }}</p>
+                        <button
+                            @click="fetchProjectTasks"
+                            :disabled="tasksLoading"
+                            class="rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                        >
+                            Retry
+                        </button>
+                    </div>
 
                 </div>
 
                 <!-- Recent Activity -->
-                <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div class="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
 
                     <h3 class="text-lg font-semibold">
                         Recent Activity
@@ -585,17 +753,28 @@ onMounted(() => {
 
                     <div
                         v-if="activitiesLoading"
-                        class="mt-6 text-sm text-slate-500"
+                        class="mt-6 flex items-center gap-3 text-sm text-slate-500"
+                        role="status"
+                        aria-live="polite"
                     >
+                        <span class="h-4 w-4 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent"></span>
                         Loading activities...
                     </div>
 
-                    <p
+                    <div
                         v-else-if="activitiesError"
-                        class="mt-6 text-sm text-red-600"
+                        class="mt-6 rounded-lg border border-red-100 bg-red-50 p-4"
+                        role="alert"
                     >
-                        {{ activitiesError }}
-                    </p>
+                        <p class="text-sm text-red-700">{{ activitiesError }}</p>
+                        <button
+                            @click="fetchProjectActivities"
+                            :disabled="activitiesLoading"
+                            class="mt-3 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                        >
+                            Retry
+                        </button>
+                    </div>
 
                     <p
                         v-else-if="activities.length === 0"
@@ -642,10 +821,11 @@ onMounted(() => {
             </section>
 
             <!-- Footer -->
-            <footer class="mt-8 text-center text-xs text-slate-400">
-                TeamFlow © 2026. Project Management Workspace.
+            <footer
+              v-if="activeMenu === 'Dashboard'"
+              class="mt-8 text-center text-xs text-slate-400"
+            >
             </footer>
-
         </main>
 
     </div>

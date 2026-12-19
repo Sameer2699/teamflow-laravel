@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\TaskController;
 use App\Http\Controllers\Api\TaskCommentController;
 use App\Http\Controllers\Api\TaskActivityController;
+use App\Http\Controllers\Api\NotificationController;
 
 // Public routes
 Route::post('/register', [AuthController::class, 'register']);
@@ -68,4 +69,9 @@ Route::get(
     '/projects/{project}/activities',
     [TaskActivityController::class, 'projectActivities']
 );
+
+// Notifications
+Route::get('/notifications', [NotificationController::class, 'index']);
+Route::patch('/notifications/read-all', [NotificationController::class, 'markAllAsRead']);
+Route::patch('/notifications/{id}/read', [NotificationController::class, 'markAsRead']);
 });
